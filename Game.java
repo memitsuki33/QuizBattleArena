@@ -12,8 +12,10 @@ import java.awt.Graphics2D;
 import java.awt.GridLayout;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Random;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JFrame;
@@ -34,11 +36,14 @@ public class Game extends JFrame {
     private static final Color MUTED = new Color(157, 160, 188);
     private static final int MAX_INPUT_SIZE = 30;
     private static final int MAX_VALUE_RANGE = 100;
+    private final Random random = new Random();
 
     private final JTextField inputField =
         new JTextField("4, -2, 2, 8, -2, 3, 3, 1", 24);
+    private final JTextField answerField = new JTextField(18);
     private final AnimatedPagePanel pageCards = new AnimatedPagePanel();
     private final JLabel pageIndicator = new JLabel("01  /  04     INPUT ARRAY");
+    private final JLabel scoreLabel = new JLabel("ROUND 0   |   SCORE 0");
     private final JPanel inputCard = new RoundedPanel(PANEL, 18);
     private final ArrayStrip inputPreview = new ArrayStrip("Original array");
     private final ArrayStrip inputCountStrip = new ArrayStrip("Input array");
@@ -50,12 +55,12 @@ public class Game extends JFrame {
     private final ArrayStrip inputPlacementStrip = new ArrayStrip("Input array  |  scanned right to left");
     private final ArrayStrip outputStrip = new ArrayStrip("Output array  |  index = sorted position");
     private final JLabel statusLabel = new JLabel(
-        "Enter integers, then select Visualize sort.", SwingConstants.CENTER);
-    private final JButton nextButton = createButton("Next step");
-    private final JButton runButton = createButton("Play animation");
-    private final JButton resetButton = createButton("Reset");
-    private final JButton addElementsButton = createButton("Add new elements");
-    private final Timer animationTimer = new Timer(650, event -> advanceStep());
+        "Create an array, then solve the frequency, cumulative, and output challenges.",
+        SwingConstants.CENTER);
+    private final JLabel answerLabel = new JLabel("Your answer:");
+    private final JButton nextButton = createButton("Check answer");
+    private final JButton resetButton = createButton("Edit puzzle");
+    private final JButton addElementsButton = createButton("New puzzle");
 
     private int[] values;
     private int[] frequencies;
@@ -63,18 +68,13 @@ public class Game extends JFrame {
     private int[] output;
     private boolean[] outputFilled;
     private int minValue;
-    private int countIndex;
-    private int prefixIndex;
-    private int outputIndex;
     private int phase;
-    private int highlightedOutputIndex = -1;
-    private int highlightedCountIndex = -1;
-    private int highlightedPrefixIndex = -1;
-    private int highlightedInputIndex = -1;
     private int currentPage;
+    private int score;
+    private int roundNumber;
 
     public Game() {
-        super("Counting Sort Visualizer");
+        super("Counting Sort Game");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setMinimumSize(new Dimension(820, 650));
         setSize(980, 740);
@@ -85,12 +85,15 @@ public class Game extends JFrame {
         content.setBorder(BorderFactory.createEmptyBorder(24, 30, 24, 30));
         setContentPane(content);
 
-        JLabel title = new JLabel("Counting Sort");
+        JLabel title = new JLabel("Counting Sort Quest");
         title.setFont(new Font("SansSerif", Font.BOLD, 34));
         title.setForeground(TEXT);
-        JPanel heroCopy = new JPanel(new GridLayout(1, 1));
+        JPanel heroCopy = new JPanel(new BorderLayout());
         heroCopy.setOpaque(false);
         heroCopy.add(title);
+        scoreLabel.setFont(new Font("SansSerif", Font.BOLD, 13));
+        scoreLabel.setForeground(CYAN);
+        heroCopy.add(scoreLabel, BorderLayout.EAST);
 
         JPanel header = new JPanel(new BorderLayout());
         header.setOpaque(false);
@@ -111,12 +114,12 @@ public class Game extends JFrame {
         inputField.setBorder(BorderFactory.createCompoundBorder(
             BorderFactory.createLineBorder(new Color(57, 55, 83)),
             BorderFactory.createEmptyBorder(9, 11, 9, 11)));
-        JButton visualizeButton = createButton("Visualize sort");
-        visualizeButton.addActionListener(event -> startVisualization());
+        JButton startButton = createButton("Start challenge");
+        startButton.addActionListener(event -> startVisualization());
         inputField.addActionListener(event -> startVisualization());
         inputControls.add(inputLabel);
         inputControls.add(inputField);
-        inputControls.add(visualizeButton);
+        inputControls.add(startButton);
         inputCard.setLayout(new BorderLayout());
         inputCard.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
         inputCard.add(inputControls, BorderLayout.CENTER);
@@ -155,15 +158,24 @@ public class Game extends JFrame {
         JPanel stepControls = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
         stepControls.setOpaque(false);
         nextButton.setEnabled(false);
-        runButton.setEnabled(false);
-        nextButton.setText("Start counting");
-        nextButton.addActionListener(event -> stepOnce());
-        runButton.addActionListener(event -> toggleAnimation());
+        answerLabel.setForeground(MUTED);
+        answerField.setFont(new Font("SansSerif", Font.PLAIN, 15));
+        answerField.setForeground(TEXT);
+        answerField.setCaretColor(CYAN);
+        answerField.setBackground(new Color(12, 14, 28));
+        answerField.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(new Color(57, 55, 83)),
+            BorderFactory.createEmptyBorder(8, 10, 8, 10)));
+        answerLabel.setVisible(false);
+        answerField.setVisible(false);
+        answerField.addActionListener(event -> checkAnswer());
+        nextButton.addActionListener(event -> checkAnswer());
         resetButton.addActionListener(event -> resetVisualization());
         addElementsButton.setVisible(false);
-        addElementsButton.addActionListener(event -> resetVisualization());
+        addElementsButton.addActionListener(event -> startNewPuzzle());
+        stepControls.add(answerLabel);
+        stepControls.add(answerField);
         stepControls.add(nextButton);
-        stepControls.add(runButton);
         stepControls.add(resetButton);
         stepControls.add(addElementsButton);
         footer.add(stepControls, BorderLayout.SOUTH);
@@ -173,8 +185,6 @@ public class Game extends JFrame {
     }
 
     private void startVisualization() {
-        animationTimer.stop();
-        runButton.setText("Play animation");
         String text = inputField.getText().trim();
         if (text.isEmpty()) {
             showError("Enter at least one integer.");
@@ -218,180 +228,146 @@ public class Game extends JFrame {
         values = parsedValues;
         minValue = smallest;
         frequencies = new int[(int) range];
+        for (int value : values) {
+            frequencies[value - minValue]++;
+        }
         cumulativeCounts = new int[(int) range];
+        for (int i = 0; i < frequencies.length; i++) {
+            cumulativeCounts[i] = frequencies[i] + (i == 0 ? 0 : cumulativeCounts[i - 1]);
+        }
         output = new int[values.length];
+        System.arraycopy(values, 0, output, 0, values.length);
+        CountingSort.countingSort(output);
         outputFilled = new boolean[values.length];
-        countIndex = 0;
-        prefixIndex = 1;
-        outputIndex = values.length - 1;
-        highlightedOutputIndex = -1;
-        highlightedCountIndex = -1;
-        highlightedPrefixIndex = -1;
-        highlightedInputIndex = -1;
         phase = 0;
         currentPage = 0;
+        roundNumber++;
+        scoreLabel.setText("ROUND " + roundNumber + "   |   SCORE " + score);
 
         inputCard.setVisible(false);
         showPlacementContext(true);
         addElementsButton.setVisible(false);
+        answerLabel.setVisible(true);
+        answerField.setVisible(true);
+        answerField.setEnabled(true);
+        answerField.setText("");
         nextButton.setVisible(true);
-        runButton.setVisible(true);
         resetButton.setVisible(true);
         showInitialPanels();
         updatePanels();
         showPage(0, "input");
-        statusLabel.setText("Input ready. Start counting to build the frequency array.");
+        statusLabel.setText("Round " + roundNumber
+            + ": count each value. Enter frequencies from " + minValue + " to "
+            + (minValue + frequencies.length - 1) + ", separated by commas or spaces.");
         nextButton.setEnabled(true);
-        nextButton.setText("Start counting");
-        runButton.setEnabled(true);
     }
 
-    private void advanceStep() {
+    private void checkAnswer() {
         if (values == null || phase >= 3) {
             return;
         }
 
+        int[] expected = phase == 0 ? frequencies
+            : phase == 1 ? cumulativeCounts : output;
+        int[] answer;
+        try {
+            answer = parseAnswer(answerField.getText());
+        } catch (NumberFormatException exception) {
+            statusLabel.setText("Enter whole numbers separated by commas or spaces.");
+            return;
+        }
+
+        if (!Arrays.equals(answer, expected)) {
+            statusLabel.setText("Not quite. Check the array length, value order, and your counts, then try again.");
+            return;
+        }
+
+        answerField.setText("");
         if (phase == 0) {
-            if (countIndex < values.length) {
-                if (currentPage == 0) {
-                    showPage(1, "frequency");
-                }
-                int value = values[countIndex];
-                highlightedCountIndex = value - minValue;
-                frequencies[value - minValue]++;
-                countIndex++;
-                updatePanels();
-                nextButton.setText("Next count");
-                if (countIndex == values.length) {
-                    statusLabel.setText("All frequencies counted. Next, build cumulative counts.");
-                } else {
-                    statusLabel.setText("Counted " + value + ": frequency[" + value + "] is now "
-                        + frequencies[value - minValue] + ".");
-                }
-                return;
-            }
-            cumulativeCounts = frequencies.clone();
+            score += 100;
             phase = 1;
-            prefixIndex = 1;
-            showPage(2, "cumulative");
-            updatePanels();
-            nextButton.setText("Build cumulative");
-            statusLabel.setText("Step 2: Add each count to the total of all smaller values.");
-            return;
-        }
-
-        if (phase == 1) {
-            if (prefixIndex < cumulativeCounts.length) {
-                highlightedPrefixIndex = prefixIndex;
-                cumulativeCounts[prefixIndex] += cumulativeCounts[prefixIndex - 1];
-                int value = minValue + prefixIndex;
-                prefixIndex++;
-                updatePanels();
-                nextButton.setText("Next cumulative");
-                if (prefixIndex == cumulativeCounts.length) {
-                    statusLabel.setText("Cumulative counts are ready. Next, place values from right to left.");
-                } else {
-                    statusLabel.setText("Cumulative count for " + value + " is "
-                        + cumulativeCounts[value - minValue] + ".");
-                }
-                return;
-            }
+            showPage(1, "frequency");
+            statusLabel.setText("Correct! +100 points. Now enter cumulative counts for values "
+                + minValue + " to " + (minValue + frequencies.length - 1) + ".");
+        } else if (phase == 1) {
+            score += 150;
             phase = 2;
-            outputIndex = values.length - 1;
-            showPage(3, "output");
-            nextButton.setText("Place next value");
-            updatePanels();
-            statusLabel.setText("Step 3: Place each input value into its sorted position, right to left.");
-            return;
-        }
-
-        int value = values[outputIndex];
-        int countIndexForValue = value - minValue;
-        int position = cumulativeCounts[countIndexForValue] - 1;
-        output[position] = value;
-        outputFilled[position] = true;
-        cumulativeCounts[countIndexForValue]--;
-        highlightedInputIndex = outputIndex;
-        outputIndex--;
-        highlightedOutputIndex = position;
-        updatePanels();
-
-        if (outputIndex < 0) {
-            phase = 3;
-            animationTimer.stop();
-            nextButton.setEnabled(false);
-            runButton.setEnabled(false);
-            nextButton.setText("Sorting complete");
-            runButton.setText("Play animation");
-            showPlacementContext(false);
-            nextButton.setVisible(false);
-            runButton.setVisible(false);
-            resetButton.setVisible(false);
-            addElementsButton.setVisible(true);
-            statusLabel.setText("Done! The output array is sorted. Counting Sort takes O(n + k) time.");
+            showPage(2, "cumulative");
+            statusLabel.setText("Great work! +150 points. Enter the sorted output array.");
         } else {
-            nextButton.setText("Place next value");
-            statusLabel.setText("Placed " + value + " at output index " + position
-                + "; its remaining count is " + cumulativeCounts[countIndexForValue] + ".");
+            score += 250;
+            phase = 3;
+            Arrays.fill(outputFilled, true);
+            showPage(3, "output");
+            answerField.setEnabled(false);
+            nextButton.setEnabled(false);
+            addElementsButton.setVisible(true);
+            statusLabel.setText("Sorted! +250 points. Counting Sort runs in O(n + k). Start a new round!");
         }
+        scoreLabel.setText("ROUND " + roundNumber + "   |   SCORE " + score);
+        updatePanels();
     }
 
-    private void stepOnce() {
-        if (animationTimer.isRunning()) {
-            animationTimer.stop();
-            runButton.setText("Resume animation");
+    private int[] parseAnswer(String text) {
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) {
+            throw new NumberFormatException("Answer is empty.");
         }
-        advanceStep();
+        String[] parts = trimmed.split("[,\\s]+");
+        int[] parsed = new int[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            parsed[i] = Integer.parseInt(parts[i]);
+        }
+        return parsed;
     }
 
-    private void toggleAnimation() {
-        if (animationTimer.isRunning()) {
-            animationTimer.stop();
-            runButton.setText("Resume animation");
-            statusLabel.setText("Animation paused. Select Next step or resume when ready.");
-        } else if (values != null && phase < 3) {
-            animationTimer.start();
-            runButton.setText("Pause animation");
-            statusLabel.setText("Animation running. Select Pause animation to stop.");
+    private void startNewPuzzle() {
+        int[] puzzle = new int[8];
+        for (int i = 0; i < puzzle.length; i++) {
+            puzzle[i] = random.nextInt(9) - 3;
         }
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < puzzle.length; i++) {
+            if (i > 0) {
+                text.append(", ");
+            }
+            text.append(puzzle[i]);
+        }
+        inputField.setText(text.toString());
+        startVisualization();
     }
 
     private void resetVisualization() {
-        animationTimer.stop();
         values = null;
         frequencies = null;
         cumulativeCounts = null;
         output = null;
         outputFilled = null;
         phase = 0;
-        highlightedOutputIndex = -1;
-        highlightedCountIndex = -1;
-        highlightedPrefixIndex = -1;
-        highlightedInputIndex = -1;
         currentPage = 0;
         inputCard.setVisible(true);
         showPlacementContext(true);
         nextButton.setVisible(true);
-        runButton.setVisible(true);
         resetButton.setVisible(true);
         addElementsButton.setVisible(false);
+        answerLabel.setVisible(false);
+        answerField.setVisible(false);
+        answerField.setEnabled(true);
+        answerField.setText("");
         showInitialPanels();
         showPage(0, "input");
-        statusLabel.setText("Enter integers, then select Visualize sort.");
+        statusLabel.setText("Create an array, then solve the frequency, cumulative, and output challenges.");
         nextButton.setEnabled(false);
-        nextButton.setText("Start counting");
-        runButton.setEnabled(false);
-        runButton.setText("Play animation");
     }
 
     private void updatePanels() {
         inputPreview.setArray(values, 0, null, -1);
-        inputCountStrip.setArray(values, 0, null, countIndex > 0 ? countIndex - 1 : -1);
-        frequencyStrip.setArray(frequencies, minValue, null, highlightedCountIndex);
-        frequencyPrefixStrip.setArray(frequencies, minValue, null, -1);
-        cumulativeStrip.setArray(cumulativeCounts, minValue, null, highlightedPrefixIndex);
-        inputPlacementStrip.setArray(values, 0, null, highlightedInputIndex);
-        outputStrip.setArray(output, 0, outputFilled, highlightedOutputIndex);
+        inputCountStrip.setArray(values, 0, null, -1);
+        frequencyStrip.setArray(phase >= 1 ? frequencies : null, minValue, null, -1);
+        frequencyPrefixStrip.setArray(phase >= 1 ? frequencies : null, minValue, null, -1);
+        cumulativeStrip.setArray(phase >= 2 ? cumulativeCounts : null, minValue, null, -1);
+        inputPlacementStrip.setArray(values, 0, null, -1);
+        outputStrip.setArray(phase >= 3 ? output : null, 0, outputFilled, -1);
     }
 
     private void showInitialPanels() {

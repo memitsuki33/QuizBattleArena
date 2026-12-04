@@ -1,3 +1,5 @@
+package quizbattlearena.ui;
+
 import java.awt.BorderLayout;
 import java.awt.AlphaComposite;
 import java.awt.CardLayout;
@@ -14,7 +16,9 @@ import java.awt.RenderingHints;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
+import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
@@ -55,10 +59,15 @@ public class Game extends JFrame {
     private final ArrayStrip cumulativeStrip =
         new ArrayStrip("Cumulative count array  |  slot = value", true);
     private final ArrayStrip inputPlacementStrip = new ArrayStrip("Input array  |  scanned right to left");
+    private final ArrayStrip outputFrequencyStrip =
+        new ArrayStrip("Frequency array  |  slot = value", true);
+    private final ArrayStrip outputCumulativeStrip =
+        new ArrayStrip("Cumulative count array  |  slot = value", true);
     private final ArrayStrip outputStrip = new ArrayStrip("Output array  |  index = sorted position");
     private final JLabel statusLabel = new JLabel(
         "Load an array, then use Next step to play the Counting Sort animation.",
         SwingConstants.CENTER);
+    private final JButton backButton = createButton("Previous step");
     private final JButton nextButton = createButton("Next step");
     private final JButton playAnimationButton = createButton("Play animation");
     private final JButton resetButton = createButton("Edit array");
@@ -81,6 +90,7 @@ public class Game extends JFrame {
     private int highlightedFrequencyIndex = -1;
     private int highlightedOutputIndex = -1;
     private int roundNumber;
+    private final Deque<StepSnapshot> stepHistory = new ArrayDeque<>();
 
     public Game() {
         this(null);
@@ -154,8 +164,8 @@ public class Game extends JFrame {
             "Add each frequency to the total of all smaller values.",
             frequencyPrefixStrip, cumulativeStrip), "cumulative");
         pageCards.addPage(createPage("04  /  04", "Place values in order",
-            "Scan the input from right to left and place each value at its sorted position.",
-            inputPlacementStrip, outputStrip), "output");
+            "Use the cumulative counts to place values from right to left. All four arrays stay visible.",
+            inputPlacementStrip, outputFrequencyStrip, outputCumulativeStrip, outputStrip), "output");
         workspace.add(pageCards, BorderLayout.CENTER);
         JPanel main = new JPanel(new BorderLayout(0, 12));
         main.setOpaque(false);
@@ -176,6 +186,8 @@ public class Game extends JFrame {
 
         JPanel stepControls = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
         stepControls.setOpaque(false);
+        backButton.setEnabled(false);
+        backButton.addActionListener(event -> stepBackward());
         nextButton.setEnabled(false);
         playAnimationButton.setEnabled(false);
         animationTimer.setRepeats(true);
@@ -184,6 +196,7 @@ public class Game extends JFrame {
         resetButton.addActionListener(event -> resetVisualization());
         addElementsButton.setVisible(false);
         addElementsButton.addActionListener(event -> startNewPuzzle());
+        stepControls.add(backButton);
         stepControls.add(nextButton);
         stepControls.add(playAnimationButton);
         stepControls.add(resetButton);
@@ -247,6 +260,8 @@ public class Game extends JFrame {
         }
 
         values = parsedValues;
+        stepHistory.clear();
+        backButton.setEnabled(false);
         minValue = smallest;
         frequencies = new int[(int) range];
         for (int value : values) {
@@ -283,7 +298,7 @@ public class Game extends JFrame {
         showInitialPanels();
         updatePanels();
         showPage(0, "input");
-        statusLabel.setText("Array ready. Use Next step to advance once, or Play animation to run continuously.");
+        statusLabel.setText("Array ready. Use Next step, Previous step, or Play animation to control the sort.");
         nextButton.setEnabled(true);
     }
 
@@ -314,6 +329,12 @@ public class Game extends JFrame {
     }
 
     private void advanceOneStep() {
+        if (phase == 3 && animationIndex < 0) {
+            return;
+        }
+        stepHistory.push(new StepSnapshot(this));
+        backButton.setEnabled(true);
+
         if (phase == 0) {
             phase = 1;
             animationIndex = 0;
@@ -332,8 +353,6 @@ public class Game extends JFrame {
             output = new int[values.length];
             outputFilled = new boolean[values.length];
             showPage(3, "output");
-        } else if (phase == 3 && animationIndex < 0) {
-            return;
         }
         highlightedInputIndex = -1;
         highlightedFrequencyIndex = -1;
@@ -371,7 +390,10 @@ public class Game extends JFrame {
         } else if (phase == 3) {
             highlightedInputIndex = animationIndex;
             int value = values[animationIndex];
-            int outputIndex = --placementPositions[value - minValue];
+            int countIndex = value - minValue;
+            highlightedFrequencyIndex = countIndex;
+            int outputIndex = --placementPositions[countIndex];
+            cumulativeProgress[countIndex]--;
             output[outputIndex] = value;
             outputFilled[outputIndex] = true;
             highlightedOutputIndex = outputIndex;
@@ -384,6 +406,40 @@ public class Game extends JFrame {
                 statusLabel.setText("Placed " + placedCount + " of " + values.length + " values.");
             }
         }
+    }
+
+    private void stepBackward() {
+        if (stepHistory.isEmpty()) {
+            return;
+        }
+        if (animationTimer.isRunning()) {
+            animationTimer.stop();
+            playAnimationButton.setText("Play animation");
+        }
+
+        StepSnapshot previous = stepHistory.pop();
+        phase = previous.phase;
+        currentPage = previous.currentPage;
+        animationIndex = previous.animationIndex;
+        runningTotal = previous.runningTotal;
+        frequencyProgress = previous.frequencyProgress;
+        cumulativeProgress = previous.cumulativeProgress;
+        placementPositions = previous.placementPositions;
+        output = previous.output;
+        outputFilled = previous.outputFilled;
+        highlightedInputIndex = previous.highlightedInputIndex;
+        highlightedFrequencyIndex = previous.highlightedFrequencyIndex;
+        highlightedOutputIndex = previous.highlightedOutputIndex;
+
+        String[] pageNames = {"input", "frequency", "cumulative", "output"};
+        showPage(currentPage, pageNames[currentPage]);
+        updatePanels();
+        backButton.setEnabled(!stepHistory.isEmpty());
+        nextButton.setEnabled(!isAnimationComplete());
+        playAnimationButton.setEnabled(!isAnimationComplete());
+        playAnimationButton.setText("Play animation");
+        addElementsButton.setVisible(false);
+        statusLabel.setText("Stepped back. Continue with Next step or Play animation.");
     }
 
     private void finishAnimation() {
@@ -432,6 +488,7 @@ public class Game extends JFrame {
 
     private void resetVisualization() {
         animationTimer.stop();
+        stepHistory.clear();
         values = null;
         frequencies = null;
         frequencyProgress = null;
@@ -452,6 +509,7 @@ public class Game extends JFrame {
         nextButton.setVisible(true);
         nextButton.setText("Next step");
         nextButton.setEnabled(false);
+        backButton.setEnabled(false);
         playAnimationButton.setVisible(true);
         playAnimationButton.setText("Play animation");
         playAnimationButton.setEnabled(false);
@@ -474,6 +532,9 @@ public class Game extends JFrame {
             phase == 2 ? highlightedFrequencyIndex : -1);
         inputPlacementStrip.setArray(values, 0, null,
             phase == 3 ? highlightedInputIndex : -1);
+        outputFrequencyStrip.setArray(phase >= 3 ? frequencyProgress : null, minValue, null, -1);
+        outputCumulativeStrip.setArray(phase >= 3 ? cumulativeProgress : null, minValue, null,
+            phase == 3 ? highlightedFrequencyIndex : -1);
         outputStrip.setArray(phase >= 3 ? output : null, 0, outputFilled,
             phase == 3 ? highlightedOutputIndex : -1);
     }
@@ -485,6 +546,8 @@ public class Game extends JFrame {
         frequencyPrefixStrip.setArray(null, 0, null, -1);
         cumulativeStrip.setArray(null, 0, null, -1);
         inputPlacementStrip.setArray(null, 0, null, -1);
+        outputFrequencyStrip.setArray(null, 0, null, -1);
+        outputCumulativeStrip.setArray(null, 0, null, -1);
         outputStrip.setArray(null, 0, null, -1);
     }
 
@@ -561,6 +624,37 @@ public class Game extends JFrame {
         return button;
     }
 
+    private static final class StepSnapshot {
+        private final int phase;
+        private final int currentPage;
+        private final int animationIndex;
+        private final int runningTotal;
+        private final int[] frequencyProgress;
+        private final int[] cumulativeProgress;
+        private final int[] placementPositions;
+        private final int[] output;
+        private final boolean[] outputFilled;
+        private final int highlightedInputIndex;
+        private final int highlightedFrequencyIndex;
+        private final int highlightedOutputIndex;
+
+        StepSnapshot(Game game) {
+            phase = game.phase;
+            currentPage = game.currentPage;
+            animationIndex = game.animationIndex;
+            runningTotal = game.runningTotal;
+            frequencyProgress = game.frequencyProgress.clone();
+            cumulativeProgress = game.cumulativeProgress.clone();
+            placementPositions = game.placementPositions == null
+                ? null : game.placementPositions.clone();
+            output = game.output.clone();
+            outputFilled = game.outputFilled.clone();
+            highlightedInputIndex = game.highlightedInputIndex;
+            highlightedFrequencyIndex = game.highlightedFrequencyIndex;
+            highlightedOutputIndex = game.highlightedOutputIndex;
+        }
+    }
+
     private static class RoundedPanel extends JPanel {
         private final Color fill;
         private final int radius;
@@ -634,10 +728,10 @@ public class Game extends JFrame {
                         BorderFactory.createLineBorder(borderColor),
                         BorderFactory.createEmptyBorder(3, 4, 3, 4)));
                     JLabel indexLabel = new JLabel(label, SwingConstants.CENTER);
-                    indexLabel.setFont(new Font("SansSerif", Font.PLAIN, 9));
+                    indexLabel.setFont(new Font("SansSerif", Font.BOLD, 12));
                     indexLabel.setForeground(CYAN);
                     JLabel valueLabel = new JLabel(value, SwingConstants.CENTER);
-                    valueLabel.setFont(new Font("SansSerif", Font.BOLD, 14));
+                    valueLabel.setFont(new Font("SansSerif", Font.BOLD, 20));
                     valueLabel.setForeground(isVisible ? TEXT : MUTED);
                     cell.add(indexLabel, BorderLayout.NORTH);
                     cell.add(valueLabel, BorderLayout.CENTER);

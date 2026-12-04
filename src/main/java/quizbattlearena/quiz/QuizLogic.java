@@ -1,3 +1,5 @@
+package quizbattlearena.quiz;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -90,12 +92,16 @@ public final class QuizLogic {
     }
 
     public Player[] getRankedPlayers() {
+        return getRankedPlayers(false);
+    }
+
+    public Player[] getRankedPlayers(boolean ascending) {
         for (Player player : players) {
             if (!player.hasCompletedQuiz()) {
                 throw new IllegalStateException("All players must finish the quiz before ranking.");
             }
         }
-        return countingSortByScore(players.toArray(new Player[0]), QUESTIONS.length);
+        return countingSortByScore(players.toArray(new Player[0]), QUESTIONS.length, ascending);
     }
 
     public void resetScores() {
@@ -107,7 +113,7 @@ public final class QuizLogic {
         }
     }
 
-    private static Player[] countingSortByScore(Player[] input, int maxScore) {
+    private static Player[] countingSortByScore(Player[] input, int maxScore, boolean ascending) {
         int[] counts = new int[maxScore + 1];
         for (Player player : input) {
             if (player.score < 0 || player.score > maxScore) {
@@ -118,9 +124,16 @@ public final class QuizLogic {
 
         int[] nextPosition = new int[counts.length];
         int position = 0;
-        for (int score = maxScore; score >= 0; score--) {
-            nextPosition[score] = position;
-            position += counts[score];
+        if (ascending) {
+            for (int score = 0; score <= maxScore; score++) {
+                nextPosition[score] = position;
+                position += counts[score];
+            }
+        } else {
+            for (int score = maxScore; score >= 0; score--) {
+                nextPosition[score] = position;
+                position += counts[score];
+            }
         }
 
         Player[] sorted = new Player[input.length];

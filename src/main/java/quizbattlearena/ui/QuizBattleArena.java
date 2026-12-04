@@ -1,3 +1,5 @@
+package quizbattlearena.ui;
+
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -8,6 +10,7 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.Random;
 import java.util.function.Consumer;
+import quizbattlearena.quiz.QuizLogic;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -44,6 +47,8 @@ public final class QuizBattleArena extends JFrame {
     private final JButton[] answerButtons = new JButton[QuizLogic.CHOICE_COUNT];
     private final JButton continueButton = createButton("Next question");
     private final JButton pauseRandomQuizButton = createButton("Pause");
+    private final JButton increasingOrderButton = createButton("Increasing: low to high");
+    private final JButton decreasingOrderButton = createButton("Decreasing: high to low");
     private final Random random = new Random();
     private final JPanel bucketPanel = new JPanel(new GridLayout(1, 11, 6, 0));
     private final JPanel unsortedPanel = new JPanel();
@@ -60,6 +65,7 @@ public final class QuizBattleArena extends JFrame {
     private int nextRandomPlayerId = 1;
     private boolean randomQuiz;
     private boolean answerSubmitted;
+    private boolean ascendingRanking;
     private QuizLogic.Player[] rankedPlayers;
 
     public QuizBattleArena() {
@@ -110,7 +116,7 @@ public final class QuizBattleArena extends JFrame {
         styleTextField(playerNameField);
         JButton addPlayerButton = createButton("Add player");
         addPlayerButton.addActionListener(event -> addPlayer());
-        JButton addRandomPlayersButton = createButton("Add 1-10 random players");
+        JButton addRandomPlayersButton = createButton("Randomize players (1-10)");
         addRandomPlayersButton.addActionListener(event -> addRandomPlayers());
         playerNameField.addActionListener(event -> addPlayer());
         entryPanel.add(playerNameField);
@@ -232,7 +238,17 @@ public final class QuizBattleArena extends JFrame {
         unsortedCard.add(unsortedPanel, BorderLayout.CENTER);
         JPanel rankedCard = createCardPanel();
         rankedCard.setLayout(new BorderLayout(8, 8));
-        rankedCard.add(createLabel("Sorted ranking", 14, CYAN), BorderLayout.NORTH);
+        JPanel rankingHeader = new JPanel(new BorderLayout(8, 8));
+        rankingHeader.setOpaque(false);
+        rankingHeader.add(createLabel("Sorted ranking", 14, CYAN), BorderLayout.NORTH);
+        JPanel orderControls = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        orderControls.setOpaque(false);
+        increasingOrderButton.addActionListener(event -> setRankingOrder(true));
+        decreasingOrderButton.addActionListener(event -> setRankingOrder(false));
+        orderControls.add(increasingOrderButton);
+        orderControls.add(decreasingOrderButton);
+        rankingHeader.add(orderControls, BorderLayout.CENTER);
+        rankedCard.add(rankingHeader, BorderLayout.NORTH);
         rankingPanel.setOpaque(false);
         rankingPanel.setLayout(new BoxLayout(rankingPanel, BoxLayout.Y_AXIS));
         rankedCard.add(rankingPanel, BorderLayout.CENTER);
@@ -321,15 +337,12 @@ public final class QuizBattleArena extends JFrame {
     }
 
     private void addRandomPlayers() {
-        int availableSlots = QuizLogic.MAX_PLAYER_COUNT - quiz.getPlayers().size();
-        if (availableSlots <= 0) {
-            JOptionPane.showMessageDialog(this, "This match already has the maximum of "
-                + QuizLogic.MAX_PLAYER_COUNT + " players.", "Player limit reached",
-                JOptionPane.INFORMATION_MESSAGE);
-            return;
-        }
+        quiz = new QuizLogic();
+        playerNames.clear();
+        playerNameField.setText("");
+        nextRandomPlayerId = 1;
 
-        int count = Math.min(random.nextInt(10) + 1, availableSlots);
+        int count = random.nextInt(10) + 1;
         for (int i = 0; i < count; i++) {
             String name;
             do {
@@ -338,7 +351,7 @@ public final class QuizBattleArena extends JFrame {
             QuizLogic.Player player = quiz.addPlayer(name);
             playerNames.addElement(player.getName());
         }
-        JOptionPane.showMessageDialog(this, "Added " + count + " random player"
+        JOptionPane.showMessageDialog(this, "Generated " + count + " random player"
             + (count == 1 ? "." : "s."), "Random players",
             JOptionPane.INFORMATION_MESSAGE);
     }
@@ -465,7 +478,7 @@ public final class QuizBattleArena extends JFrame {
     }
 
     private void showResults() {
-        rankedPlayers = quiz.getRankedPlayers();
+        rankedPlayers = quiz.getRankedPlayers(ascendingRanking);
         revealedPlayers = 0;
         bucketPanel.removeAll();
         unsortedPanel.removeAll();
@@ -480,11 +493,38 @@ public final class QuizBattleArena extends JFrame {
             bucketPanel.add(createBucket(score, scoreBuckets[score]));
         }
         rankingPanel.add(createLabel("Revealing sorted players...", 13, MUTED));
+        updateRankingOrderButtons();
         nextStepButton.setVisible(false);
         unsortedPanel.revalidate();
         bucketPanel.revalidate();
         showCard("results");
         rankingTimer.restart();
+    }
+
+    private void setRankingOrder(boolean ascending) {
+        if (ascendingRanking == ascending) {
+            return;
+        }
+
+        ascendingRanking = ascending;
+        rankedPlayers = quiz.getRankedPlayers(ascendingRanking);
+        revealedPlayers = 0;
+        rankingTimer.stop();
+        rankingPanel.removeAll();
+        rankingPanel.add(createLabel("Revealing sorted players...", 13, MUTED));
+        nextStepButton.setVisible(false);
+        nextStepButton.setEnabled(false);
+        updateRankingOrderButtons();
+        rankingPanel.revalidate();
+        rankingPanel.repaint();
+        rankingTimer.restart();
+    }
+
+    private void updateRankingOrderButtons() {
+        Color selected = new Color(51, 125, 145);
+        Color unselected = new Color(119, 77, 195);
+        increasingOrderButton.setBackground(ascendingRanking ? selected : unselected);
+        decreasingOrderButton.setBackground(ascendingRanking ? unselected : selected);
     }
 
     private void goToCountingSort() {
@@ -554,6 +594,8 @@ public final class QuizBattleArena extends JFrame {
         randomQuizTimer.stop();
         randomQuiz = false;
         answerSubmitted = false;
+        ascendingRanking = false;
+        updateRankingOrderButtons();
         nextStepButton.setVisible(false);
         nextStepButton.setEnabled(false);
         quiz = new QuizLogic();

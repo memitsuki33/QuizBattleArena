@@ -1,3 +1,5 @@
+package quizbattlearena.algorithms;
+
 import java.util.Arrays;
 
 public class CountingSort {
@@ -37,8 +39,10 @@ public class CountingSort {
             count[current - min]--;
         }
 
-        // 5. Copy sorted elements back into the original array
-        System.arraycopy(output, 0, arr, 0, arr.length);
+        // 5. Copy the sorted values back into the original array
+        for (int i = 0; i < arr.length; i++) {
+            arr[i] = output[i];
+        }
     }
 
     public static void main(String[] args) {

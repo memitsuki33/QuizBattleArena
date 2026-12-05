@@ -47,6 +47,7 @@ public class CountingSort {
 
     public static void main(String[] args) {
         int[] data = {4, -2, 2, 8, -2, 3, 3, 1};
+        System.out.println("Unsorted Array: " + Arrays.toString(data));
         countingSort(data);
         System.out.println("Sorted Array: " + Arrays.toString(data));
     }
